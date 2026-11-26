@@ -1,4 +1,4 @@
-// tokcount — tests. vøiddo, free forever.
+// tokcount tests
 
 const counter = require('./src/counter');
 const fs = require('fs');
@@ -40,6 +40,16 @@ test('countTokens handles null/undefined', () => {
 });
 
 // --- estimateTokens --------------------------------------------------------
+test('every price entry has a check date and numeric prices', () => {
+  const data = require('./src/prices.json');
+  assert(data.checked === '2026-11-26');
+  for (const [k, m] of Object.entries(data.models)) {
+    assert(/^\d{4}-\d{2}-\d{2}$/.test(m.checked), k + ' needs checked date');
+    assert(typeof m.input === 'number' && typeof m.output === 'number', k + ' needs prices');
+  }
+  for (const [a, t] of Object.entries(data.aliases)) assert(data.models[t], 'alias ' + a + ' -> missing ' + t);
+});
+
 test('estimateTokens is close to countTokens', () => {
   const text = 'This is a test string with some words in it.';
   const count = counter.countTokens(text);
@@ -56,21 +66,19 @@ test('resolveModel canonicalizes known keys', () => {
 });
 
 test('resolveModel maps aliases', () => {
-  assert(counter.resolveModel('claude') === 'claude-sonnet-4-6', 'claude alias');
-  assert(counter.resolveModel('gemini') === 'gemini-3-flash', 'gemini alias');
-  assert(counter.resolveModel('openai') === 'gpt-5.4', 'openai alias');
+  assert(counter.resolveModel('claude') === 'claude-sonnet-5-5', 'claude alias');
+  assert(counter.resolveModel('gemini') === 'gemini-3.5-flash-lite', 'gemini alias');
+  assert(counter.resolveModel('openai') === 'gpt-6.2-sol', 'openai alias');
   assert(counter.resolveModel('llama') === 'llama-4-maverick', 'llama alias');
-  assert(counter.resolveModel('opus') === 'claude-opus-4-7', 'opus alias');
+  assert(counter.resolveModel('opus') === 'claude-opus-5-5', 'opus alias');
   assert(counter.resolveModel('reasoning') === 'o3', 'reasoning alias');
-  assert(counter.resolveModel('o1') === 'o3', 'o1 alias redirects to o3 after retirement');
 });
 
 test('reasoning models are tagged', () => {
   const reasoning = counter.listModels({ tag: 'reasoning' });
-  assert(reasoning.length >= 5, `Should have ≥5 reasoning models, got ${reasoning.length}`);
+  assert(reasoning.length >= 3, `Should have at least 3 reasoning models, got ${reasoning.length}`);
   const keys = reasoning.map((r) => r.model);
   assert(keys.includes('o3'), 'should include o3');
-  assert(keys.includes('deepseek-r1') || keys.includes('deepseek-r2'), 'should include deepseek R');
   assert(keys.includes('magistral-medium'), 'should include magistral');
 });
 
@@ -133,15 +141,14 @@ test('countDirectory skips node_modules and binary files', () => {
 });
 
 // --- getModelLimits / getModelConfig --------------------------------------
-test('getModelLimits returns context window', () => {
-  assert(counter.getModelLimits('gpt-4o')     === 128000, 'gpt-4o should be 128k');
-  assert(counter.getModelLimits('claude-sonnet-4-6') === 200000, 'claude-sonnet-4-6 should be 200k');
-  assert(counter.getModelLimits('gemini-2.5-flash') === 1000000, 'gemini-2.5-flash should be 1M');
-  assert(counter.getModelLimits('gpt-4.1') === 1000000, 'gpt-4.1 should be 1M');
+test('getModelLimits returns context window or null', () => {
+  assert(counter.getModelLimits('grok-4.7') === 500000, 'grok-4.7 should be 500k');
+  assert(counter.getModelLimits('claude-sonnet-5-5') === 1000000, 'claude-sonnet-5-5 should be 1M');
+  assert(counter.getModelLimits('gpt-4o') === null, 'gpt-4o window is not stated on the price page');
 });
 
 test('getModelConfig returns pricing', () => {
-  const cfg = counter.getModelConfig('claude-sonnet-4-6');
+  const cfg = counter.getModelConfig('claude-sonnet-5-5');
   assert(typeof cfg.input === 'number' && cfg.input > 0);
   assert(typeof cfg.output === 'number' && cfg.output > 0);
   assert(cfg.provider === 'anthropic');
@@ -149,24 +156,24 @@ test('getModelConfig returns pricing', () => {
 
 // --- estimateCost ----------------------------------------------------------
 test('estimateCost computes input + output USD', () => {
-  // 1,000,000 input tokens at $3/MTok on claude-sonnet-4-6 → $3.00
-  const c = counter.estimateCost(1_000_000, 0, 'claude-sonnet-4-6');
-  assert(Math.abs(c.inputCost - 3.00) < 0.0001, 'inputCost should be $3.00, got ' + c.inputCost);
+  // 1,000,000 input tokens at $2/MTok on claude-sonnet-5-5 -> $2.00
+  const c = counter.estimateCost(1_000_000, 0, 'claude-sonnet-5-5');
+  assert(Math.abs(c.inputCost - 2.00) < 0.0001, 'inputCost should be $2.00, got ' + c.inputCost);
   assert(c.outputCost === 0, 'outputCost should be 0');
-  assert(Math.abs(c.totalCost - 3.00) < 0.0001);
+  assert(Math.abs(c.totalCost - 2.00) < 0.0001);
 });
 
 test('estimateCost adds output tokens', () => {
-  // 100k in @ $3 + 10k out @ $15 = 0.30 + 0.15 = 0.45 on claude-sonnet-4-6
-  const c = counter.estimateCost(100_000, 10_000, 'claude-sonnet-4-6');
-  assert(Math.abs(c.totalCost - 0.45) < 0.001, 'totalCost should be ~$0.45, got ' + c.totalCost);
+  // 100k in @ $2 + 10k out @ $10 = 0.20 + 0.10 = 0.30 on claude-sonnet-5-5
+  const c = counter.estimateCost(100_000, 10_000, 'claude-sonnet-5-5');
+  assert(Math.abs(c.totalCost - 0.30) < 0.001, 'totalCost should be ~$0.30, got ' + c.totalCost);
 });
 
 // --- compareModels ---------------------------------------------------------
 test('compareModels covers major providers', () => {
   const result = counter.compareModels('Hello world, this is a prompt.');
   assert(typeof result === 'object', 'Should return object');
-  for (const key of ['gpt-4o', 'claude-sonnet-4-6', 'gemini-2.5-flash', 'llama-3.3-70b']) {
+  for (const key of ['gpt-4o', 'claude-sonnet-5-5', 'gemini-2.5-flash', 'llama-3.3-70b']) {
     assert(key in result, `Should include ${key}`);
     assert(result[key].tokens > 0, `${key} should have tokens`);
     assert(typeof result[key].cost === 'number', `${key} should have cost`);
@@ -176,24 +183,24 @@ test('compareModels covers major providers', () => {
 test('compareModels honors outputTokens param', () => {
   const withOut = counter.compareModels('hi', 10_000);
   const without = counter.compareModels('hi', 0);
-  assert(withOut['claude-sonnet-4-6'].cost > without['claude-sonnet-4-6'].cost,
+  assert(withOut['claude-sonnet-5-5'].cost > without['claude-sonnet-5-5'].cost,
     'Adding output tokens should increase cost');
 });
 
 // --- getAllModels / listModels --------------------------------------------
-test('getAllModels returns array of 30+ models', () => {
+test('getAllModels matches prices.json', () => {
   const models = counter.getAllModels();
   assert(Array.isArray(models), 'Should return array');
-  assert(models.length >= 30, 'Should have 30+ models, got ' + models.length);
+  assert(models.length === Object.keys(require('./src/prices.json').models).length, 'count differs from prices.json');
   assert(models.includes('gpt-4o'));
-  assert(models.includes('claude-sonnet-4-6'));
+  assert(models.includes('claude-sonnet-5-5'));
   assert(models.includes('gemini-2.5-flash'));
 });
 
 test('listModels returns structured rows', () => {
   const rows = counter.listModels();
   assert(Array.isArray(rows));
-  assert(rows[0].model && rows[0].provider && typeof rows[0].limit === 'number');
+  assert(rows[0].model && rows[0].provider && rows[0].checked);
 });
 
 // --- unicode ---------------------------------------------------------------
@@ -205,7 +212,7 @@ test('handles UTF-8', () => {
 test('different models give plausibly different counts', () => {
   const text = 'This is a longer text to test tokenization differences across models. ' .repeat(5);
   const gpt = counter.countTokens(text, 'gpt-4o');
-  const claude = counter.countTokens(text, 'claude-sonnet-4-6');
+  const claude = counter.countTokens(text, 'claude-sonnet-5-5');
   assert(Math.abs(gpt - claude) / Math.max(gpt, claude) < 0.3, 'Counts should be in the same ballpark');
 });
 

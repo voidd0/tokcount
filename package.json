@@ -1,7 +1,7 @@
 {
   "name": "@v0idd0/tokcount",
-  "version": "2.1.4",
-  "description": "Count tokens for LLM prompts and estimate cost across 60+ models. The model list and prices are a 2026-04-22 snapshot.",
+  "version": "2.1.5",
+  "description": "Estimate LLM token counts and input cost per model for files, directories or piped text. Counts are character based estimates, not a real tokenizer. Prices were read from provider pages on 2026-11-26.",
   "main": "src/counter.js",
   "bin": {
     "tokcount": "./bin/tokcount.js"
@@ -26,24 +26,19 @@
   ],
   "author": "vøiddo <support@voiddo.com> (https://voiddo.com)",
   "license": "MIT",
-  "homepage": "https://tools.voiddo.com/tokcount/",
+  "homepage": "https://voiddo.com/packages/#tokcount",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/voidd0/tokcount.git"
   },
   "bugs": {
-    "url": "https://github.com/voidd0/tokcount/issues",
-    "email": "support@voiddo.com"
+    "url": "https://github.com/voidd0/tokcount/issues"
   },
   "engines": {
-    "node": ">=14.0.0"
+    "node": ">=18"
   },
   "publishConfig": {
     "access": "public"
-  },
-  "funding": {
-    "type": "individual",
-    "url": "https://voiddo.com/contact/"
   },
   "files": [
     "bin",

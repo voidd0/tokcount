@@ -1,20 +1,19 @@
 #!/usr/bin/env node
 
-// tokcount — count LLM tokens and estimate cost across 50+ models.
-// Free forever from vøiddo — https://voiddo.com/tools/tokcount/
 
 const counter = require('../src/counter');
 const fs = require('fs');
 
 const args = process.argv.slice(2);
 
-const magenta = '\x1b[35m';
-const cyan = '\x1b[36m';
-const green = '\x1b[32m';
-const red = '\x1b[31m';
-const dim = '\x1b[2m';
-const bold = '\x1b[1m';
-const reset = '\x1b[0m';
+const ansi = !process.env.NO_COLOR && !!process.stdout.isTTY;
+const magenta = ansi ? '\x1b[35m' : '';
+const cyan = ansi ? '\x1b[36m' : '';
+const green = ansi ? '\x1b[32m' : '';
+const red = ansi ? '\x1b[31m' : '';
+const dim = ansi ? '\x1b[2m' : '';
+const bold = ansi ? '\x1b[1m' : '';
+const reset = ansi ? '\x1b[0m' : '';
 
 function parseArgs(args) {
   const options = {
@@ -30,7 +29,7 @@ function parseArgs(args) {
     cost: false,
     outputTokens: 0,
     listModels: false,
-    noColor: false,
+    noColor: !!process.env.NO_COLOR || !process.stdout.isTTY,
     tag: null,
     provider: null,
   };
@@ -60,13 +59,13 @@ function parseArgs(args) {
 
 function showVersion() {
   const pkg = require('../package.json');
-  console.log(`tokcount v${pkg.version} — vøiddo, free forever. https://voiddo.com/tools/tokcount/`);
+  console.log(pkg.version);
 }
 
 function showHelp() {
   console.log(`
-  ${bold}${magenta}tokcount${reset} — count LLM tokens and estimate cost across 50+ models.
-  ${dim}Free forever from vøiddo.${reset}
+  ${bold}${magenta}tokcount${reset}: estimate LLM token counts and input cost per model.
+  ${dim}Counts are estimates from a characters-per-token rule, not a real tokenizer.${reset}
 
   ${dim}Usage:${reset}
     tokcount [files-or-dirs] [options]
@@ -86,38 +85,37 @@ function showHelp() {
                                meta, xai, mistral, deepseek, alibaba, cohere, amazon
         --json                 Emit JSON
         --csv                  Emit CSV
-        --list-models          Print every supported model + pricing
+        --list-models          Print every model with its price and the date it was checked
         --no-color             Disable ANSI colors
     -h, --help                 Show this help
     -V, --version              Show version
 
-  ${dim}Models (short aliases, 2026-04 snapshot):${reset}
-    gpt, gpt-5.4, gpt-5, gpt-4.1, gpt-4o, o3, o4-mini, reasoning
-    claude, opus, sonnet, haiku, claude-4.7, claude-4.6
-    gemini, gemini-pro, gemini-flash, gemini-lite, gemini-3
-    llama, scout, maverick, mistral, magistral, codestral
-    grok, grok-4.1-fast, deepseek, qwen, command, nova
-    (use --list-models for the full table, including pricing)
+  ${dim}Model aliases:${reset}
+    gpt, claude, opus, sonnet, haiku, fable, gemini, gemini-pro,
+    gemini-flash, gemini-lite, grok, deepseek, qwen, llama, scout,
+    maverick, mistral, magistral, command, nova, reasoning
+    (use --list-models for every model key, price and check date)
 
   ${dim}Examples:${reset}
     tokcount README.md
     tokcount src/ --breakdown
-    tokcount prompt.md --model claude-opus-4-7 --cost
+    tokcount prompt.md --model claude-opus-5-5 --cost
     tokcount huge.txt --limit 1000000
     tokcount big.md --compare --cost
-    tokcount essay.txt --model gpt-5.4 --output-tokens 2000 --cost
+    tokcount essay.txt --model gpt-6.2-sol --output-tokens 2000 --cost
     tokcount prompt.md --compare --tag reasoning --cost
     tokcount prompt.md --compare --provider anthropic
     tokcount --list-models --tag flagship
     tokcount --list-models --provider google
     echo "how much is this?" | tokcount --model claude --cost
 
-  ${dim}Docs:   ${reset} https://voiddo.com/tools/tokcount/
-  ${dim}Issues: ${reset} https://github.com/voidd0/tokcount/issues
-  ${dim}Contact:${reset} support@voiddo.com
-
-  ${dim}Built by vøiddo — we write tools so you do not have to. Enjoy.${reset}
+  ${dim}Docs and issues: https://github.com/voidd0/tokcount${reset}
 `);
+}
+
+function priceDate(model) {
+  const c = counter.getModelConfig(model);
+  return c.checked || counter.PRICES_CHECKED;
 }
 
 function formatNumber(n) {
@@ -147,39 +145,40 @@ function printListModels(options) {
     return;
   }
   if (options.csv) {
-    console.log('model,provider,context_tokens,input_usd_per_mtok,output_usd_per_mtok,tags');
+    console.log('model,provider,context_tokens,input_usd_per_mtok,output_usd_per_mtok,price_checked,tags');
     for (const r of rows) {
-      console.log(`${r.model},${r.provider},${r.limit},${r.input},${r.output},"${(r.tags || []).join('|')}"`);
+      console.log(`${r.model},${r.provider},${r.limit ?? ''},${r.input},${r.output},${r.checked},"${(r.tags || []).join('|')}"`);
     }
     return;
   }
 
   console.log('');
-  console.log('  ' + colorize(useColor, bold + magenta, 'tokcount') + colorize(useColor, dim, '  — supported models'));
+  console.log('  ' + colorize(useColor, bold + magenta, 'tokcount') + colorize(useColor, dim, `  ${rows.length} models, see CHECKED column for the price date`));
   if (filter.tag || filter.provider) {
     const bits = [filter.tag && `tag=${filter.tag}`, filter.provider && `provider=${filter.provider}`].filter(Boolean).join('  ');
     console.log('  ' + colorize(useColor, dim, `  filter: ${bits}  ·  ${rows.length} match(es)`));
   }
-  console.log('  ' + colorize(useColor, dim, '─'.repeat(96)));
+  console.log('  ' + colorize(useColor, dim, '─'.repeat(114)));
   const header = '  ' +
-    'MODEL'.padEnd(24) +
+    'MODEL'.padEnd(30) +
     'PROVIDER'.padEnd(11) +
     'CONTEXT'.padStart(12) +
     '   INPUT $/MTok'.padStart(16) +
     '   OUTPUT $/MTok'.padStart(16) +
-    '   TAGS';
+    '   CHECKED     ' +
+    'TAGS';
   console.log(colorize(useColor, dim, header));
-  console.log('  ' + colorize(useColor, dim, '─'.repeat(96)));
+  console.log('  ' + colorize(useColor, dim, '─'.repeat(114)));
 
   for (const r of rows) {
     const line =
       '  ' +
-      colorize(useColor, cyan, r.model.padEnd(24)) +
+      colorize(useColor, cyan, r.model.padEnd(30)) +
       r.provider.padEnd(11) +
-      formatNumber(r.limit).padStart(12) +
-      ('   ' + (r.input ? r.input.toFixed(4) : '—')).padStart(16) +
-      ('   ' + (r.output ? r.output.toFixed(4) : '—')).padStart(16) +
-      '   ' + colorize(useColor, dim, (r.tags || []).join(', '));
+      (r.limit ? formatNumber(r.limit) : 'n/a').padStart(12) +
+      ('   ' + (r.input ? r.input.toFixed(4) : '-')).padStart(16) +
+      ('   ' + (r.output ? r.output.toFixed(4) : '-')).padStart(16) +
+      '   ' + r.checked + '  ' + colorize(useColor, dim, (r.tags || []).join(', '));
     console.log(line);
   }
 
@@ -188,7 +187,9 @@ function printListModels(options) {
   }
 
   console.log('');
-  console.log('  ' + colorize(useColor, dim, 'Prices are a 2026-04-22 snapshot. Providers change prices — check the vendor.'));
+  console.log('  ' + colorize(useColor, dim, `Prices as of ${counter.PRICES_CHECKED}, read from the provider pricing pages. Rows with an older CHECKED date were not re-read.`));
+  console.log('  ' + colorize(useColor, dim, 'Where a provider has tiers (long prompts, peak hours, dated changes) the listed price is the base tier; --json shows each note.'));
+  console.log('  ' + colorize(useColor, dim, 'Context n/a: the pricing page does not state it. Providers change prices, check the vendor.'));
   console.log('');
 }
 
@@ -202,16 +203,16 @@ function printResult(result, options) {
   if (options.csv) {
     const tokens = result.tokens ?? result.totalTokens ?? 0;
     console.log('target,model,tokens,context_limit,usage_pct,cost_usd');
-    console.log(`${result.file || result.directory},${result.model},${tokens},${result.limit},${result.usage},${(result.cost || 0).toFixed(6)}`);
+    console.log(`${result.file || result.directory},${result.model},${tokens},${result.limit ?? ''},${result.usage ?? ''},${(result.cost || 0).toFixed(6)}`);
     return;
   }
 
   const limit = options.limit || result.limit;
   const tokens = result.tokens ?? result.totalTokens ?? 0;
-  const exceeds = tokens > limit;
+  const exceeds = limit ? tokens > limit : false;
 
   console.log('');
-  console.log('  ' + colorize(useColor, bold + magenta, 'tokcount') + colorize(useColor, dim, '  — free forever from vøiddo'));
+  console.log('  ' + colorize(useColor, bold + magenta, 'tokcount') + colorize(useColor, dim, '  token estimate'));
   console.log('  ' + colorize(useColor, dim, '─'.repeat(40)));
 
   if (result.file) {
@@ -223,12 +224,17 @@ function printResult(result, options) {
 
   console.log('  Model:    ' + result.model);
   console.log('  Tokens:   ' + colorize(useColor, bold + magenta, formatNumber(tokens)));
-  console.log('  Context:  ' + formatNumber(limit) + colorize(useColor, dim, '  (' + result.usage + '% used)'));
+  if (limit) {
+    const pct = options.limit ? ((tokens / limit) * 100).toFixed(2) : result.usage;
+    console.log('  Context:  ' + formatNumber(limit) + colorize(useColor, dim, '  (' + pct + '% used)'));
+  } else {
+    console.log('  Context:  ' + colorize(useColor, dim, 'not stated on the provider pricing page (use --limit N)'));
+  }
 
   if (options.cost || result.cost) {
     const out = options.outputTokens || 0;
     const breakdown = counter.estimateCost(tokens, out, result.model);
-    console.log('  Pricing:  ' + colorize(useColor, dim, `$${(result.pricing.input ?? 0).toFixed(4)} in / $${(result.pricing.output ?? 0).toFixed(4)} out per 1M tokens`));
+    console.log('  Pricing:  ' + colorize(useColor, dim, `$${(result.pricing.input ?? 0).toFixed(4)} in / $${(result.pricing.output ?? 0).toFixed(4)} out per 1M tokens, prices as of ${priceDate(result.model)}`));
     if (out > 0) {
       console.log('  Cost in:  ' + colorize(useColor, green, formatCost(breakdown.inputCost)));
       console.log('  Cost out: ' + colorize(useColor, green, formatCost(breakdown.outputCost)) + colorize(useColor, dim, `  (${formatNumber(out)} output tokens)`));
@@ -239,11 +245,13 @@ function printResult(result, options) {
   }
 
   console.log('');
-  if (exceeds) {
+  if (!limit) {
+    console.log('  ' + colorize(useColor, dim, 'Context window unknown for this model.'));
+  } else if (exceeds) {
     const over = tokens - limit;
-    console.log('  ' + colorize(useColor, red, '✗ Exceeds context by ' + formatNumber(over) + ' tokens'));
+    console.log('  ' + colorize(useColor, red, '✗ Exceeds context by ' + formatNumber(over) + ' tokens (estimate)'));
   } else {
-    console.log('  ' + colorize(useColor, green, '✓ Within context window'));
+    console.log('  ' + colorize(useColor, green, '✓ Within context window (estimate)'));
   }
   console.log('');
 }
@@ -276,7 +284,7 @@ function printBreakdown(result, options) {
   console.log('  ' + 'TOTAL'.padEnd(50) + colorize(useColor, bold + magenta, formatNumber(result.totalTokens)));
   if (options.cost && result.cost) {
     console.log('  ' + 'COST'.padEnd(50) + colorize(useColor, green, formatCost(result.cost)) +
-      colorize(useColor, dim, '  (' + result.model + ', input only)'));
+      colorize(useColor, dim, '  (' + result.model + ', input only, prices as of ' + priceDate(result.model) + ')'));
   }
   console.log('');
 }
@@ -293,39 +301,41 @@ function printCompare(text, options) {
     return;
   }
   if (options.csv) {
-    console.log('model,provider,tokens,context_limit,usage_pct,cost_usd');
+    console.log('model,provider,tokens,context_limit,usage_pct,cost_usd,price_checked');
     for (const [model, data] of Object.entries(results)) {
-      console.log(`${model},${data.provider},${data.tokens},${data.limit},${data.usage},${data.cost.toFixed(6)}`);
+      console.log(`${model},${data.provider},${data.tokens},${data.limit ?? ''},${data.usage ?? ''},${data.cost.toFixed(6)},${data.checked}`);
     }
     return;
   }
 
   console.log('');
-  console.log('  ' + colorize(useColor, bold + magenta, 'tokcount') + colorize(useColor, dim, '  — cross-model comparison'));
+  console.log('  ' + colorize(useColor, bold + magenta, 'tokcount') + colorize(useColor, dim, '  cross-model estimate'));
   const header = '  ' +
-    'MODEL'.padEnd(22) +
+    'MODEL'.padEnd(30) +
     'TOKENS'.padStart(10) +
     'CONTEXT'.padStart(12) +
     'USED'.padStart(8) +
-    '    COST';
+    '    COST      ' +
+    '  CHECKED';
   console.log(colorize(useColor, dim, header));
-  console.log('  ' + colorize(useColor, dim, '─'.repeat(60)));
+  console.log('  ' + colorize(useColor, dim, '─'.repeat(80)));
 
   const entries = Object.entries(results).sort((a, b) => a[1].cost - b[1].cost);
   for (const [model, data] of entries) {
     const line =
       '  ' +
-      colorize(useColor, cyan, model.padEnd(22)) +
+      colorize(useColor, cyan, model.padEnd(30)) +
       formatNumber(data.tokens).padStart(10) +
-      formatNumber(data.limit).padStart(12) +
-      (data.usage + '%').padStart(8) +
-      '    ' + colorize(useColor, green, formatCost(data.cost));
+      (data.limit ? formatNumber(data.limit) : 'n/a').padStart(12) +
+      (data.usage === null ? 'n/a' : data.usage + '%').padStart(8) +
+      '    ' + colorize(useColor, green, formatCost(data.cost).padEnd(10)) + '  ' + data.checked;
     console.log(line);
   }
   console.log('');
   if (!options.outputTokens) {
     console.log('  ' + colorize(useColor, dim, 'Cost = input only. Pass --output-tokens N for full-trip cost.'));
   }
+  console.log('  ' + colorize(useColor, dim, `Token counts are estimates. Prices as of ${counter.PRICES_CHECKED}; rows with an older CHECKED date were not re-read.`));
   console.log('');
 }
 
@@ -384,7 +394,7 @@ async function main() {
     } else {
       const useColor = !options.noColor;
       const line = '  ' + colorize(useColor, bold + magenta, formatNumber(tokens)) +
-        ' tokens ' + colorize(useColor, dim, `(${config.canonical})`);
+        ' tokens ' + colorize(useColor, dim, `(${config.canonical}, estimate)`);
       console.log(line);
       if (options.cost) {
         const c = counter.estimateCost(tokens, options.outputTokens || 0, options.model);
