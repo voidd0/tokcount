@@ -4,7 +4,7 @@
   "description": "Estimate LLM token counts and input cost per model for files, directories or piped text. Counts are character based estimates, not a real tokenizer. Prices were read from provider pages on 2026-11-26.",
   "main": "src/counter.js",
   "bin": {
-    "tokcount": "./bin/tokcount.js"
+    "tokcount": "bin/tokcount.js"
   },
   "scripts": {
     "test": "node test.js",
